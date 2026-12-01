@@ -31,7 +31,7 @@ public class RouteTimetablePanel extends JPanel {
     private final JComboBox<String> cbDayType = new JComboBox<>(new String[]{"평일", "토요일", "일요일/휴일"});
     private final JCheckBox chkOnlyFriday = new JCheckBox("금요일만", false);
     private final JLabel lblDirectionTag = new JLabel("등교 (캠퍼스행)");
-    private final JLabel lblRoutePath = new JLabel("운행경로: -");
+    private final JLabel lblRoutePath = new JLabel("운행노선: -");
     private final JLabel lblDurationInfo = new JLabel("소요시간: -");
     private final DefaultTableModel tableModel;
     private List<RouteTimetableRepository.ScheduleRow> currentRows = Collections.emptyList();
@@ -109,7 +109,7 @@ public class RouteTimetablePanel extends JPanel {
         topCard.add(pathPanel, BorderLayout.SOUTH);
         add(topCard, BorderLayout.NORTH);
 
-        // 2. 중앙 시간표 테이블
+        // 2. 중앙 시간표 테이블 (세부 경유지 확장 / 나머지 축소)
         String[] cols = {"순번", "캠퍼스 출발", "역/터미널 출발", "세부 경유지", "캠퍼스 도착", "금요일", "비고"};
         tableModel = new DefaultTableModel(cols, 0) {
             @Override
@@ -130,11 +130,20 @@ public class RouteTimetablePanel extends JPanel {
             table.getColumnModel().getColumn(i).setCellRenderer(center);
         }
 
+        // 세부 경유지 칸을 넓히고 나머지 칸 축소
+        table.getColumnModel().getColumn(0).setPreferredWidth(42);
+        table.getColumnModel().getColumn(1).setPreferredWidth(85);
+        table.getColumnModel().getColumn(2).setPreferredWidth(95);
+        table.getColumnModel().getColumn(3).setPreferredWidth(430);
+        table.getColumnModel().getColumn(4).setPreferredWidth(80);
+        table.getColumnModel().getColumn(5).setPreferredWidth(48);
+        table.getColumnModel().getColumn(6).setPreferredWidth(90);
+
         JScrollPane sp = new JScrollPane(table);
         sp.setBorder(BorderFactory.createLineBorder(PRIMARY_TEAL));
         add(sp, BorderLayout.CENTER);
 
-        // 3. 하단 이용 안내 카드
+        // 3. 하단 이용 및 문의 안내 카드
         add(buildShuttleNoticeCard(), BorderLayout.SOUTH);
 
         loadRoutesFromDb();
@@ -154,6 +163,31 @@ public class RouteTimetablePanel extends JPanel {
         });
     }
 
+    public void selectRouteByName(String routeName) {
+        if (routeName == null) return;
+        for (int i = 0; i < cbRoute.getItemCount(); i++) {
+            RouteTimetableRepository.RouteInfo item = cbRoute.getItemAt(i);
+            if (item == null) continue;
+            String dbName = item.routeName();
+
+            if (routeName.contains("온양") && dbName.contains("온양")) {
+                cbRoute.setSelectedIndex(i);
+                return;
+            } else if ((routeName.contains("아산") || routeName.contains("탕정"))
+                    && !dbName.contains("온양")
+                    && (dbName.contains("아산") || dbName.contains("탕정"))) {
+                cbRoute.setSelectedIndex(i);
+                return;
+            } else if (routeName.contains("천안역") && dbName.contains("천안역")) {
+                cbRoute.setSelectedIndex(i);
+                return;
+            } else if (routeName.contains("터미널") && !dbName.contains("온양") && dbName.contains("터미널")) {
+                cbRoute.setSelectedIndex(i);
+                return;
+            }
+        }
+    }
+
     // 상단 방향 변경 시 노선 경로와 소요시간 라벨 갱신
     public void refreshDirectionDisplay() {
         Direction dir = (directionSupplier != null) ? directionSupplier.get() : Direction.TO_CAMPUS;
@@ -164,7 +198,7 @@ public class RouteTimetablePanel extends JPanel {
                 (RouteTimetableRepository.RouteInfo) cbRoute.getSelectedItem();
         String rName = (route != null) ? route.routeName() : Timetable.getActiveRouteName();
 
-        lblRoutePath.setText("운행경로 (" + (isToCampus ? "등교" : "하교") + "): " + Timetable.getRoutePathText(rName, dir));
+        lblRoutePath.setText("운행노선 (" + (isToCampus ? "등교" : "하교") + "): " + Timetable.getRoutePathText(rName, dir));
         lblDurationInfo.setText(Timetable.getDurationAndTrafficText(rName, dir));
     }
 
@@ -179,10 +213,10 @@ public class RouteTimetablePanel extends JPanel {
                 new EmptyBorder(8, 12, 8, 12)
         ));
         JLabel lblCardInfo = new JLabel(
-                "<html><b>[셔틀버스 이용 및 요금 안내]</b><br>" +
-                "• <b>천안아산역 노선: 무료</b> (교통카드 태그 없이 바로 탑승)<br>" +
-                "• <b>유료 노선(1,000원)만 교통카드 전용</b> (현금 사용 불가)<br>" +
-                "• 모든 선·후불 교통카드 사용 가능 (단, 수협·씨티카드 제외)</html>"
+                "<html><b>[셔틀버스 이용 · 요금 및 탑승장소 안내]</b><br>" +
+                "• <b>천안아산역 노선: 무료</b> / 유료 노선(1,000원): 교통카드 전용(현금 불가)<br>" +
+                "• 모든 선·후불 교통카드 사용 가능 (단, 수협·씨티카드 제외)<br>" +
+                "• <b><font color='#006A79'>◆ 셔틀버스 탑승장소 안내: 첨부파일 및 셔틀버스 홈페이지 승강장위치안내 참조</font></b></html>"
         );
         lblCardInfo.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
         leftNotice.add(lblCardInfo, BorderLayout.CENTER);
@@ -194,10 +228,10 @@ public class RouteTimetablePanel extends JPanel {
                 new EmptyBorder(8, 12, 8, 12)
         ));
         JLabel lblLostCenter = new JLabel(
-                "<html><b>[분실물 및 민원 신고 안내]</b><br>" +
-                "• 버스 내 분실물 발생 및 운행 불편 민원 접수<br>" +
-                "• <b>셔틀버스 민원/분실물 센터 : <font color='#D31945'>041-544-8710</font></b><br>" +
-                "• 탑승 노선명과 출발 시각을 함께 말씀해 주시면 신속히 확인됩니다.</html>"
+                "<html><b>[학생지원팀 · 셔틀버스 관련 문의 안내]</b><br>" +
+                "• 셔틀버스 운행관련, 민원사항, 분실물 관련: <b><font color='#D31945'>백우관광 041-544-8710</font></b><br>" +
+                "• 셔틀버스 관리: <b><font color='#006A79'>학생지원팀 041-530-2152</font></b><br>" +
+                "• 문의 시 탑승 노선명과 출발 시각을 함께 말씀해 주시면 신속히 안내됩니다.</html>"
         );
         lblLostCenter.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
         rightNotice.add(lblLostCenter, BorderLayout.CENTER);
@@ -211,7 +245,7 @@ public class RouteTimetablePanel extends JPanel {
         cbRoute.removeAllItems();
         List<RouteTimetableRepository.RouteInfo> routes = repo.findAllRoutes();
         if (routes.isEmpty()) {
-            lblRoutePath.setText("※ MySQL DB 연결 확인 필요 (DBConfig.java / shuttle_db)");
+            lblRoutePath.setText("※ MySQL DB 연결 확인 필요 (DBConfig.java / sunmoon_shuttle)");
             return;
         }
         for (RouteTimetableRepository.RouteInfo r : routes) {

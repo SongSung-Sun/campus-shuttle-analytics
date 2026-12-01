@@ -88,29 +88,31 @@ public final class Timetable {
     }
 
     public static String getRoutePathText(String routeName, Direction dir) {
-        boolean isToCampus = (dir == null || dir == Direction.TO_CAMPUS);
         String name = (routeName == null) ? activeRouteName : routeName;
 
-        if (name.contains("아산") || name.contains("탕정")) {
-            return isToCampus
-                    ? "천안아산역/아산역 -> 캠퍼스"
-                    : "캠퍼스 -> 탕정역 경유 -> 시티프라디움 -> 천안아산역";
+        // "온양온천역/아산터미널"에 "아산"이 포함되므로 반드시 "온양"을 먼저 검사!
+        if (name.contains("온양")) {
+            return "아산캠퍼스 > 주은아파트 버스정류장 > 온양온천역 > 아산터미널 > 권곡초 버스정류장 > 아산캠퍼스";
+        } else if (name.contains("아산") || name.contains("탕정")) {
+            return "아산캠퍼스 > 탕정역 경유 > 시티프라디움 > 천안아산역/아산역 > 아산캠퍼스";
         } else if (name.contains("천안역")) {
-            return isToCampus
-                    ? "천안역 -> 하이렉스파 -> 용암마을 -> 캠퍼스"
-                    : "캠퍼스 -> 월봉동1단지 -> 쌍용동하이마트 -> 천안역";
+            return "아산캠퍼스 > 월봉동1단지 > 쌍용동하이마트 > 천안역 > 하이렉스파 > 용암마을 > 아산캠퍼스";
         } else if (name.contains("터미널")) {
-            return isToCampus
-                    ? "천안터미널 -> 두정동 -> 서울대정병원 -> 갤러리아 -> 캠퍼스"
-                    : "캠퍼스 -> 불당상업지구 -> 한양병원 -> 천안터미널";
-        } else if (name.contains("온양")) {
-            return isToCampus
-                    ? "주공아파트 -> 온양온천역 -> 아산터미널 -> 권곡초 -> 캠퍼스"
-                    : "캠퍼스 -> 주공아파트 -> 온양온천역 -> 아산터미널";
+            return "아산캠퍼스 > 불당상업지구 > 한양병원 > 천안터미널 > 두정동 > 서울대정병원 > 갤러리아 > 아산캠퍼스";
         }
-        return isToCampus
-                ? "주요 역·터미널(천안아산역·천안역·천안터미널·온양온천역) -> 캠퍼스"
-                : "캠퍼스 -> 주요 역·터미널 방면 하교";
+        return "아산캠퍼스 > 주요 역·터미널(천안아산역·천안역·천안터미널·온양온천역) 순환 > 아산캠퍼스";
+    }
+
+    // 시간대별 예측 그래프 전용 표준 시간표 슬롯 (노선 필터 시에도 그래프 형태 유지)
+    public static List<LocalTime> chartSlots(LocalDate date) {
+        if (AcademicCalendar.periodOf(date) == AcademicCalendar.Period.VACATION) {
+            return DEFAULT_VACATION_SLOTS;
+        }
+        DayOfWeek dow = date.getDayOfWeek();
+        if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
+            return DEFAULT_WEEKEND_SLOTS;
+        }
+        return DEFAULT_WEEKDAY_SLOTS;
     }
 
     public static String getDurationAndTrafficText(String routeName, Direction dir) {

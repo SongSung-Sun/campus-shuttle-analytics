@@ -21,12 +21,15 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
-// 기상청 단기예보 OpenAPI를 호출해 기온과 날씨 상태를 조회하는 서비스
+//기상청 단기예보 OpenAPI를 호출해 기온과 날씨 상태를 조회하는 서비스
 public class KmaWeatherService implements WeatherService {
-    public static final String DEFAULT_SERVICE_KEY = "";
-    private static final String API_URL = "";
-    private static final int[] BASE_HOURS = {2, 5, 8, 11, 14, 17, 20, 23};
-    private static final DateTimeFormatter YMD = DateTimeFormatter.BASIC_ISO_DATE;
+ public static final String DEFAULT_SERVICE_KEY =
+         "0faaf515241eb197e33a38bb70ddb909f0bf478550e440dd6b05e33bdc871648";
+ private static final String API_URL =
+         "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst";
+ private static final int[] BASE_HOURS = {2, 5, 8, 11, 14, 17, 20, 23};
+ private static final DateTimeFormatter YMD = DateTimeFormatter.BASIC_ISO_DATE;
+
 
     // 예보 조회 결과 데이터 클래스
     public static final class Forecast {
