@@ -27,6 +27,9 @@ public class MainPanel extends JPanel {
     private static final Color PRIMARY_TEAL_DARK = new Color(0x00525E);
     private static final Color ACCENT_RED = new Color(0xD31945);
     private static final Color BG_LIGHT = new Color(0xF6F8FA);
+    private static final Color UNION_YELLOW_BG = new Color(0xFEF9C3);
+    private static final Color UNION_YELLOW_SEL = new Color(0xFDE047);
+    private static final Color UNION_BROWN_FG = new Color(0x854D0E);
 
     private final SimulationClock clock;
     private final HistoryRepository history;
@@ -157,6 +160,7 @@ public class MainPanel extends JPanel {
         tabs.addTab("시간대별 예측", buildChartTab());
         tabs.addTab("AI 셔틀 비서 · 알림", assistantPanel);
         tabs.addTab("이력 데이터", historyPanel);
+        tabs.addTab("예매 사이트 바로가기", new BookingLinkPanel());
         tabs.setSelectedIndex(1);
 
         add(tabs, BorderLayout.CENTER);
@@ -385,11 +389,18 @@ public class MainPanel extends JPanel {
 
         DefaultTableCellRenderer center = new DefaultTableCellRenderer();
         center.setHorizontalAlignment(SwingConstants.CENTER);
-        for (int i : new int[]{0, 2, 3, 6}) {
+        for (int i : new int[]{2, 3, 6}) {
             table.getColumnModel().getColumn(i).setCellRenderer(center);
         }
 
+<<<<<<< HEAD
         table.getColumnModel().getColumn(0).setPreferredWidth(62);
+=======
+        // 출발 시각(0번 컬럼): 학생회관 탑승 가능 시간(<HH:mm>)은 노란색 음영 강조
+        table.getColumnModel().getColumn(0).setCellRenderer(new StudentUnionTimeRenderer());
+
+        table.getColumnModel().getColumn(0).setPreferredWidth(68);
+>>>>>>> 07a3056 (feat: 평일 노선별 학생회관 정차 시간대 강조 표시(<HH:mm> 및 연노란색 음영) 추가)
         table.getColumnModel().getColumn(1).setPreferredWidth(185);
         table.getColumnModel().getColumn(2).setPreferredWidth(75);
         table.getColumnModel().getColumn(3).setPreferredWidth(95);
@@ -400,9 +411,24 @@ public class MainPanel extends JPanel {
         table.getColumnModel().getColumn(4).setCellRenderer(new CongestionBarRenderer());
         table.getColumnModel().getColumn(5).setCellRenderer(new LevelBadgeRenderer());
 
+        JPanel tableWrapper = new JPanel(new BorderLayout(0, 4));
+        tableWrapper.setOpaque(false);
+        tableWrapper.setBorder(liveTableBorder);
+
         JScrollPane sp = new JScrollPane(table);
-        sp.setBorder(liveTableBorder);
-        panel.add(sp, BorderLayout.CENTER);
+        sp.setBorder(BorderFactory.createEmptyBorder());
+        tableWrapper.add(sp, BorderLayout.CENTER);
+
+        JLabel unionLegend = new JLabel("※ 노란색 음영 및 <시각> 표시(예: <13:40>)는 평일 학생회관 정류장에서 탑승 가능한 시간입니다.");
+        unionLegend.setFont(new Font("맑은 고딕", Font.PLAIN, 11));
+        unionLegend.setForeground(UNION_BROWN_FG);
+        unionLegend.setBorder(new EmptyBorder(2, 6, 3, 6));
+        tableWrapper.add(unionLegend, BorderLayout.SOUTH);
+
+        panel.add(tableWrapper, BorderLayout.CENTER);
+
+        // 우측 가장자리: 노선 빠른 전환 + 전철·열차 시간표 + 경유지/문의 안내
+        panel.add(buildEdgeSidebarPanel(), BorderLayout.EAST);
 
         // 우측 가장자리: 노선 빠른 전환 + 전철·열차 시간표 + 경유지/문의 안내
         panel.add(buildEdgeSidebarPanel(), BorderLayout.EAST);
@@ -410,6 +436,29 @@ public class MainPanel extends JPanel {
         return panel;
     }
 
+<<<<<<< HEAD
+=======
+    // 학생회관 정차 시각(<HH:mm>) 전용 연노란색 셀 렌더러
+    private static class StudentUnionTimeRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
+            Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            setHorizontalAlignment(SwingConstants.CENTER);
+            String text = (value != null) ? value.toString() : "";
+            if (text.startsWith("<") && text.endsWith(">")) {
+                c.setBackground(isSelected ? UNION_YELLOW_SEL : UNION_YELLOW_BG);
+                c.setForeground(UNION_BROWN_FG);
+                setFont(getFont().deriveFont(Font.BOLD));
+            } else {
+                c.setBackground(isSelected ? table.getSelectionBackground() : Color.WHITE);
+                c.setForeground(new Color(30, 41, 59));
+                setFont(getFont().deriveFont(Font.PLAIN));
+            }
+            return c;
+        }
+    }
+
+>>>>>>> 07a3056 (feat: 평일 노선별 학생회관 정차 시간대 강조 표시(<HH:mm> 및 연노란색 음영) 추가)
     // 실시간 혼잡도 탭 우측 가장자리 패널
     private JPanel buildEdgeSidebarPanel() {
         JPanel side = new JPanel(new BorderLayout(0, 8));
@@ -570,12 +619,20 @@ public class MainPanel extends JPanel {
                 badge.setOpaque(true);
                 badge.setBorder(new EmptyBorder(1, 5, 1, 5));
 
+<<<<<<< HEAD
                 // ▼ 열차 등급별 배지 색상 설정 위치
                 if (t.trainType().contains("급행")) badge.setBackground(ACCENT_RED);
                 else if (t.trainType().contains("1호선")) badge.setBackground(new Color(0x1976D2));
                 else if (t.trainType().contains("KTX")) badge.setBackground(new Color(0x0D47A1));
                 else if (t.trainType().contains("SRT")) badge.setBackground(new Color(0x6A1B9A)); 
                 else if (t.trainType().contains("ITX")) badge.setBackground(new Color(0x00838F));   
+=======
+                if (t.trainType().contains("급행")) badge.setBackground(ACCENT_RED);
+                else if (t.trainType().contains("1호선")) badge.setBackground(new Color(0x1976D2));
+                else if (t.trainType().contains("KTX")) badge.setBackground(new Color(0x0D47A1));
+                else if (t.trainType().contains("SRT")) badge.setBackground(new Color(0x6A1B9A));
+                else if (t.trainType().contains("ITX")) badge.setBackground(new Color(0x00838F));
+>>>>>>> 07a3056 (feat: 평일 노선별 학생회관 정차 시간대 강조 표시(<HH:mm> 및 연노란색 음영) 추가)
                 else badge.setBackground(new Color(0x2E7D32));
 
                 JLabel dest = new JLabel(t.destination() + "행 (" + t.direction() + ")");
@@ -675,8 +732,9 @@ public class MainPanel extends JPanel {
         LocalDate d = now.toLocalDate();
         LocalTime nowTime = now.toLocalTime().truncatedTo(ChronoUnit.MINUTES);
         Direction currentDir = dir();
+        String activeRoute = Timetable.getActiveRouteName();
         String routeDirLabel = Timetable.getRouteWithDirectionLabel(currentDir);
-        String routePath = Timetable.getRoutePathText(Timetable.getActiveRouteName(), currentDir);
+        String routePath = Timetable.getRoutePathText(activeRoute, currentDir);
 
         liveRouteBadgeLabel.setText(routeDirLabel);
         liveRoutePathLabel.setText(routePath);
@@ -698,8 +756,11 @@ public class MainPanel extends JPanel {
             String note = p.level() == Level.FULL ? "피크"
                     : (p.level() == Level.NORMAL ? "원활" : "여유");
 
+            boolean unionStop = Timetable.isStudentUnionStop(activeRoute, d.getDayOfWeek(), dep);
+            String depText = unionStop ? "<" + dep.format(HM) + ">" : dep.format(HM);
+
             liveScheduleModel.addRow(new Object[]{
-                    dep.format(HM),
+                    depText,
                     routeDirLabel,
                     minsLeft == 0 ? "곧 출발" : minsLeft + "분",
                     Math.round(p.demand()) + "명 / " + Timetable.CAPACITY + "명",
@@ -725,7 +786,10 @@ public class MainPanel extends JPanel {
         long mins = totalSecs / 60;
         long secs = totalSecs % 60;
 
-        liveHeroTitleLabel.setText("다음 셔틀 " + targetDep.format(HM) + " [" + routeDirLabel + "] · " + mins + "분 후 출발");
+        boolean nextUnion = Timetable.isStudentUnionStop(activeRoute, d.getDayOfWeek(), targetDep);
+        String nextDepDisplay = nextUnion ? "<" + targetDep.format(HM) + ">" : targetDep.format(HM);
+
+        liveHeroTitleLabel.setText("다음 셔틀 " + nextDepDisplay + " [" + routeDirLabel + "] · " + mins + "분 후 출발");
         liveCountdownLabel.setText(String.format("(%02d분 %02d초 남음)", mins, secs));
 
         predictor.predict(d, targetDep, currentDir).ifPresent(p -> {
@@ -811,8 +875,13 @@ public class MainPanel extends JPanel {
         String s = (String) speedCombo.getSelectedItem();
         if (s == null) return;
         if (s.contains("10x")) clock.setSpeed(10);
+<<<<<<< HEAD
         else if (s.contains("120x")) clock.setSpeed(120);   // 현실 1초 = 시연 2분
         else if (s.contains("300x")) clock.setSpeed(300);   // 현실 1초 = 시연 5분
+=======
+        else if (s.contains("120x")) clock.setSpeed(120);
+        else if (s.contains("300x")) clock.setSpeed(300);
+>>>>>>> 07a3056 (feat: 평일 노선별 학생회관 정차 시간대 강조 표시(<HH:mm> 및 연노란색 음영) 추가)
         else if (s.contains("일시정지")) clock.setSpeed(0);
         else clock.setSpeed(1);
     }

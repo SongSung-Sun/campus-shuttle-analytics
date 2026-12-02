@@ -22,6 +22,9 @@ public class RouteTimetablePanel extends JPanel {
     private static final Color PRIMARY_TEAL = new Color(0x006A79);
     private static final Color PRIMARY_TEAL_DARK = new Color(0x00525E);
     private static final Color BG_LIGHT = new Color(0xF7F9FA);
+    private static final Color UNION_YELLOW_BG = new Color(0xFEF9C3);
+    private static final Color UNION_YELLOW_SEL = new Color(0xFDE047);
+    private static final Color UNION_BROWN_FG = new Color(0x854D0E);
 
     private final RouteTimetableRepository repo = new RouteTimetableRepository();
     private final Supplier<Direction> directionSupplier;
@@ -126,10 +129,11 @@ public class RouteTimetablePanel extends JPanel {
 
         DefaultTableCellRenderer center = new DefaultTableCellRenderer();
         center.setHorizontalAlignment(SwingConstants.CENTER);
-        for (int i : new int[]{0, 1, 2, 4, 5}) {
+        for (int i : new int[]{0, 2, 4, 5}) {
             table.getColumnModel().getColumn(i).setCellRenderer(center);
         }
 
+<<<<<<< HEAD
         // 세부 경유지 칸을 넓히고 나머지 칸 축소
         table.getColumnModel().getColumn(0).setPreferredWidth(42);
         table.getColumnModel().getColumn(1).setPreferredWidth(85);
@@ -143,6 +147,36 @@ public class RouteTimetablePanel extends JPanel {
         sp.setBorder(BorderFactory.createLineBorder(PRIMARY_TEAL));
         add(sp, BorderLayout.CENTER);
 
+=======
+        // 캠퍼스 출발(1번 컬럼): 평일 학생회관 탑승 시간(<HH:mm>)은 노란색 음영 강조
+        table.getColumnModel().getColumn(1).setCellRenderer(new StudentUnionCellRenderer());
+
+        // 세부 경유지 칸을 넓히고 나머지 칸 축소
+        table.getColumnModel().getColumn(0).setPreferredWidth(42);
+        table.getColumnModel().getColumn(1).setPreferredWidth(92);
+        table.getColumnModel().getColumn(2).setPreferredWidth(95);
+        table.getColumnModel().getColumn(3).setPreferredWidth(430);
+        table.getColumnModel().getColumn(4).setPreferredWidth(80);
+        table.getColumnModel().getColumn(5).setPreferredWidth(48);
+        table.getColumnModel().getColumn(6).setPreferredWidth(90);
+
+        JPanel centerBox = new JPanel(new BorderLayout(0, 4));
+        centerBox.setBackground(Color.WHITE);
+        centerBox.setBorder(BorderFactory.createLineBorder(PRIMARY_TEAL));
+
+        JScrollPane sp = new JScrollPane(table);
+        sp.setBorder(BorderFactory.createEmptyBorder());
+        centerBox.add(sp, BorderLayout.CENTER);
+
+        JLabel unionLegend = new JLabel("※ 노란색 음영 및 <시각> 표시(예: <13:40>)는 평일 학생회관 정류장에서 탑승 가능한 시간입니다. (주말 제외)");
+        unionLegend.setFont(new Font("맑은 고딕", Font.PLAIN, 11));
+        unionLegend.setForeground(UNION_BROWN_FG);
+        unionLegend.setBorder(new EmptyBorder(3, 8, 4, 8));
+        centerBox.add(unionLegend, BorderLayout.SOUTH);
+
+        add(centerBox, BorderLayout.CENTER);
+
+>>>>>>> 07a3056 (feat: 평일 노선별 학생회관 정차 시간대 강조 표시(<HH:mm> 및 연노란색 음영) 추가)
         // 3. 하단 이용 및 문의 안내 카드
         add(buildShuttleNoticeCard(), BorderLayout.SOUTH);
 
@@ -163,6 +197,28 @@ public class RouteTimetablePanel extends JPanel {
         });
     }
 
+<<<<<<< HEAD
+=======
+    private static class StudentUnionCellRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
+            Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            setHorizontalAlignment(SwingConstants.CENTER);
+            String text = (value != null) ? value.toString() : "";
+            if (text.startsWith("<") && text.endsWith(">")) {
+                c.setBackground(isSelected ? UNION_YELLOW_SEL : UNION_YELLOW_BG);
+                c.setForeground(UNION_BROWN_FG);
+                setFont(getFont().deriveFont(Font.BOLD));
+            } else {
+                c.setBackground(isSelected ? table.getSelectionBackground() : Color.WHITE);
+                c.setForeground(new Color(30, 41, 59));
+                setFont(getFont().deriveFont(Font.PLAIN));
+            }
+            return c;
+        }
+    }
+
+>>>>>>> 07a3056 (feat: 평일 노선별 학생회관 정차 시간대 강조 표시(<HH:mm> 및 연노란색 음영) 추가)
     public void selectRouteByName(String routeName) {
         if (routeName == null) return;
         for (int i = 0; i < cbRoute.getItemCount(); i++) {
@@ -281,14 +337,24 @@ public class RouteTimetablePanel extends JPanel {
             return;
         }
 
+        DayOfWeek evalDow = "WEEKDAY".equals(dayType)
+                ? (chkOnlyFriday.isSelected() ? DayOfWeek.FRIDAY : DayOfWeek.MONDAY)
+                : DayOfWeek.SUNDAY;
+
         currentRows = repo.findSchedules(route.routeId(), dayType);
         for (RouteTimetableRepository.ScheduleRow row : currentRows) {
             if (chkOnlyFriday.isSelected() && "WEEKDAY".equals(dayType) && !row.friOperated()) {
                 continue;
             }
+            String campusDepDisplay = row.campusDepStr();
+            if ("WEEKDAY".equals(dayType) && row.campusDep() != null
+                    && Timetable.isStudentUnionStop(route.routeName(), evalDow, row.campusDep())) {
+                campusDepDisplay = "<" + campusDepDisplay + ">";
+            }
+
             tableModel.addRow(new Object[]{
                     row.seqNo(),
-                    row.campusDepStr(),
+                    campusDepDisplay,
                     row.stationDepStr(),
                     row.subStopInfo() != null ? row.subStopInfo() : "-",
                     row.campusArrStr(),

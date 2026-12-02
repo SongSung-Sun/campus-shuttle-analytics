@@ -1,3 +1,9 @@
 ﻿config.properties
 *.class
 bin/
+
+config.properties
+*.env
+src/shuttle/DBConfig.java
+data/favorites.csv
+data/shuttle_history.csv
