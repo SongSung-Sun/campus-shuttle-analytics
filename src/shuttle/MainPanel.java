@@ -27,12 +27,16 @@ public class MainPanel extends JPanel {
     private static final Color PRIMARY_TEAL_DARK = new Color(0x00525E);
     private static final Color ACCENT_RED = new Color(0xD31945);
     private static final Color BG_LIGHT = new Color(0xF6F8FA);
+    private static final Color UNION_YELLOW_BG = new Color(0xFEF9C3);
+    private static final Color UNION_YELLOW_SEL = new Color(0xFDE047);
+    private static final Color UNION_BROWN_FG = new Color(0x854D0E);
 
     private final SimulationClock clock;
     private final HistoryRepository history;
     private final WeatherService weather;
     private final Predictor predictor;
     private final AlertManager alerts;
+    private final TrainScheduleService trainService = new TrainScheduleService();
     private final DefaultListModel<String> alertLogModel = new DefaultListModel<>();
 
     // 상단 컨트롤 바 컴포넌트
@@ -41,7 +45,7 @@ public class MainPanel extends JPanel {
     private final JSpinner simMonthSpinner;
     private final JSpinner simDaySpinner;
     private final JSpinner simTimeSpinner;
-    private final JComboBox<String> speedCombo = new JComboBox<>(new String[]{"실시간 (1x)", "빠르게 (10x)", "초고속 (60x)", "일시정지"});
+    private final JComboBox<String> speedCombo = new JComboBox<>(new String[]{"실시간 (1x)", "빠르게 (10x)", "초고속 (120x)", "초고속 (300x)", "일시정지"});
     private final JLabel weatherBadge = new JLabel();
     private final JLabel periodBadge = new JLabel();
     private final JLabel clockLabel = new JLabel();
@@ -50,7 +54,7 @@ public class MainPanel extends JPanel {
     // 탭 & 하위 패널
     private final JTabbedPane tabs = new JTabbedPane();
     private final RouteTimetablePanel routePanel;
-    private final HistoryPanel historyPanel;
+    private final HistoryDataPanel historyDataPanel;
     private final RealtimePanel assistantPanel;
 
     // 실시간 혼잡도 탭 컴포넌트
@@ -59,9 +63,18 @@ public class MainPanel extends JPanel {
     private final JLabel liveHeroSubLabel = new JLabel("예상 수요: - 명 / 정원 40명");
     private final JLabel liveHeroTipLabel = new JLabel("운행 정보를 불러오는 중입니다.");
     private final JLabel liveRouteBadgeLabel = new JLabel("전체 노선 통합 · 등교 (캠퍼스행)");
-    private final JLabel liveRoutePathLabel = new JLabel("주요 역·터미널 -> 캠퍼스");
+    private final JLabel liveRoutePathLabel = new JLabel("주요 역·터미널 > 캠퍼스");
     private final TitledBorder liveTableBorder;
     private final DefaultTableModel liveScheduleModel;
+
+    // 실시간 혼잡도 탭 우측 가장자리 사이드바 컴포넌트
+    private final List<JToggleButton> edgeRouteButtons = new ArrayList<>();
+    private final JPanel trainStationBtnBar = new JPanel(new GridLayout(1, 4, 4, 0));
+    private final JPanel trainDirFilterBar = new JPanel(new GridLayout(1, 4, 4, 0));
+    private final JLabel trainDelaySummaryBanner = new JLabel("1호선 · KTX 실시간 지연 확인 중...");
+    private final JPanel trainListBox = new JPanel();
+    private String selectedTrainStation = "아산역";
+    private String trainDirMode = "AUTO";
 
     // 시간대별 예측 탭 컴포넌트
     private final JSpinner chartMonthSpinner;
@@ -101,7 +114,6 @@ public class MainPanel extends JPanel {
         chartMonthSpinner = new JSpinner(new SpinnerNumberModel(initNow.getMonthValue(), 1, 12, 1));
         chartDaySpinner = new JSpinner(new SpinnerNumberModel(initNow.getDayOfMonth(), 1, initMaxDay, 1));
 
-        // 월(Month) 변경 시 일(Day)을 1일로 초기화하고 해당 월의 최대 일수 갱신
         simMonthSpinner.addChangeListener(e -> resetDayToFirst(simYearSpinner, simMonthSpinner, simDaySpinner));
         simYearSpinner.addChangeListener(e -> updateDayMaxBound(simYearSpinner, simMonthSpinner, simDaySpinner));
         chartMonthSpinner.addChangeListener(e -> {
@@ -109,7 +121,6 @@ public class MainPanel extends JPanel {
             refreshChart();
         });
 
-        // 알림 매니저 초기화
         this.alerts = new AlertManager(
                 predictor,
                 (now, dep, dir) -> predictor.predict(now.toLocalDate(), dep, dir),
@@ -122,7 +133,6 @@ public class MainPanel extends JPanel {
                 })
         );
 
-        // 실시간 현황 테이블 모델 
         liveScheduleModel = new DefaultTableModel(
                 new String[]{"출발", "노선 · 방향", "남은 시간", "예상 수요", "혼잡률", "혼잡도", "비고"}, 0) {
             @Override
@@ -136,9 +146,9 @@ public class MainPanel extends JPanel {
                 TitledBorder.LEFT, TitledBorder.TOP,
                 new Font("맑은 고딕", Font.BOLD, 12), PRIMARY_TEAL
         );
-        // 하위 패널
+
         this.routePanel = new RouteTimetablePanel(this::dir, this::refreshAll);
-        this.historyPanel = new HistoryPanel(history, this::refreshAll);
+        this.historyDataPanel = new HistoryDataPanel(this.history, this.predictor, this::refreshAll);
         this.assistantPanel = new RealtimePanel(
                 clock, predictor, alerts, alertLogModel,
                 () -> alerts.sendTestAlert(clock.now(), dir())
@@ -146,18 +156,17 @@ public class MainPanel extends JPanel {
 
         add(buildHeaderArea(), BorderLayout.NORTH);
 
-        // 5개 탭 구성
         tabs.setFont(new Font("맑은 고딕", Font.BOLD, 13));
         tabs.addTab("노선별 시간표 (DB)", routePanel);
         tabs.addTab("실시간 혼잡도", buildLiveStatusTab());
         tabs.addTab("시간대별 예측", buildChartTab());
         tabs.addTab("AI 셔틀 비서 · 알림", assistantPanel);
-        tabs.addTab("이력 데이터", historyPanel);
+        tabs.addTab("이력 데이터 (CSV · 누적 기록)", historyDataPanel);
+        tabs.addTab("4대 예매 바로가기 · 통학/고속버스", new BookingAndShuttlePanel());
         tabs.setSelectedIndex(1);
 
         add(tabs, BorderLayout.CENTER);
 
-        // 하단 상태바 (좌측 최근 알림, 우측 영문 타이틀)
         JPanel footerBar = new JPanel(new BorderLayout());
         footerBar.setBackground(Color.WHITE);
         footerBar.setBorder(new CompoundBorder(
@@ -175,7 +184,6 @@ public class MainPanel extends JPanel {
         footerBar.add(footerRight, BorderLayout.EAST);
         add(footerBar, BorderLayout.SOUTH);
 
-        // 시작 시 지나간 시간대의 즐겨찾기 알림 제외
         alerts.setFavoriteTimes(assistantPanel.getFavoriteTimes());
         alerts.ignorePastTimes(clock.now());
 
@@ -187,7 +195,7 @@ public class MainPanel extends JPanel {
 
         refreshAll();
 
-        uiTimer = new javax.swing.Timer(1000, e -> tick());
+        uiTimer = new javax.swing.Timer(250, e -> tick());
         uiTimer.start();
     }
 
@@ -219,7 +227,6 @@ public class MainPanel extends JPanel {
         banner.setBackground(Color.WHITE);
         banner.setBorder(new EmptyBorder(10, 16, 8, 16));
 
-        // 좌측 버스 그림 로고 + 타이틀
         JPanel leftBrandBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
         leftBrandBox.setOpaque(false);
         leftBrandBox.add(new JLabel(new BusIcon(46, 46, true)));
@@ -247,7 +254,6 @@ public class MainPanel extends JPanel {
         titleBox.add(mainTitleRow);
         leftBrandBox.add(titleBox);
 
-        // 우측 날씨 · 학사일정 · 디지털 시계
         JPanel statusBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 10));
         statusBox.setOpaque(false);
 
@@ -351,7 +357,6 @@ public class MainPanel extends JPanel {
         leftInfo.add(liveHeroSubLabel);
         leftInfo.add(liveHeroTipLabel);
 
-        // 우측 선택된 역·방향 및 운행경로 박스
         JPanel rightRouteBox = new JPanel(new GridLayout(2, 1, 0, 6));
         rightRouteBox.setBackground(new Color(0xF8FAFC));
         rightRouteBox.setBorder(new CompoundBorder(
@@ -377,7 +382,6 @@ public class MainPanel extends JPanel {
         heroCard.add(rightRouteBox, BorderLayout.EAST);
         panel.add(heroCard, BorderLayout.NORTH);
 
-        // 화면 중앙 영역: 현재 시각 이후 출발할 셔틀버스 목록과 예상 혼잡도를 보여주는 표 
         JTable table = new JTable(liveScheduleModel);
         table.setRowHeight(30);
         table.getTableHeader().setBackground(new Color(0xE2E8F0));
@@ -387,32 +391,367 @@ public class MainPanel extends JPanel {
 
         DefaultTableCellRenderer center = new DefaultTableCellRenderer();
         center.setHorizontalAlignment(SwingConstants.CENTER);
-        for (int i : new int[]{0, 2, 3, 6}) {
+        for (int i : new int[]{2, 3, 6}) {
             table.getColumnModel().getColumn(i).setCellRenderer(center);
         }
 
-        // 컬럼 너비 조정
-        table.getColumnModel().getColumn(0).setPreferredWidth(70);
-        table.getColumnModel().getColumn(1).setPreferredWidth(210);
-        table.getColumnModel().getColumn(2).setPreferredWidth(85);
-        table.getColumnModel().getColumn(3).setPreferredWidth(105);
-        table.getColumnModel().getColumn(4).setPreferredWidth(210);
-        table.getColumnModel().getColumn(5).setPreferredWidth(95);
-        table.getColumnModel().getColumn(6).setPreferredWidth(70);
+        table.getColumnModel().getColumn(0).setCellRenderer(new StudentUnionTimeRenderer());
 
-        // 4번 컬럼: 혼잡률 수평 프로그레스 바 그래프 렌더러
+        table.getColumnModel().getColumn(0).setPreferredWidth(68);
+        table.getColumnModel().getColumn(1).setPreferredWidth(185);
+        table.getColumnModel().getColumn(2).setPreferredWidth(75);
+        table.getColumnModel().getColumn(3).setPreferredWidth(95);
+        table.getColumnModel().getColumn(4).setPreferredWidth(180);
+        table.getColumnModel().getColumn(5).setPreferredWidth(78);
+        table.getColumnModel().getColumn(6).setPreferredWidth(58);
+
         table.getColumnModel().getColumn(4).setCellRenderer(new CongestionBarRenderer());
-        // 5번 컬럼: 혼잡도 컬러 배지 렌더러
         table.getColumnModel().getColumn(5).setCellRenderer(new LevelBadgeRenderer());
 
+        JPanel tableWrapper = new JPanel(new BorderLayout(0, 4));
+        tableWrapper.setOpaque(false);
+        tableWrapper.setBorder(liveTableBorder);
+
         JScrollPane sp = new JScrollPane(table);
-        sp.setBorder(liveTableBorder);
-        panel.add(sp, BorderLayout.CENTER);
+        sp.setBorder(BorderFactory.createEmptyBorder());
+        tableWrapper.add(sp, BorderLayout.CENTER);
+
+        JLabel unionLegend = new JLabel("※ 노란색 음영 및 <시각> 표시(예: <13:40>)는 평일 학생회관 정류장에서 탑승 가능한 시간입니다.");
+        unionLegend.setFont(new Font("맑은 고딕", Font.PLAIN, 11));
+        unionLegend.setForeground(UNION_BROWN_FG);
+        unionLegend.setBorder(new EmptyBorder(2, 6, 3, 6));
+        tableWrapper.add(unionLegend, BorderLayout.SOUTH);
+
+        panel.add(tableWrapper, BorderLayout.CENTER);
+        panel.add(buildEdgeSidebarPanel(), BorderLayout.EAST);
 
         return panel;
     }
 
-    // 테이블 내 혼잡률 막대 그래프 커스텀 렌더러 (100% 정원 기준선 표시)
+    private static class StudentUnionTimeRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
+            Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+            setHorizontalAlignment(SwingConstants.CENTER);
+            String text = (value != null) ? value.toString() : "";
+            if (text.startsWith("<") && text.endsWith(">")) {
+                c.setBackground(isSelected ? UNION_YELLOW_SEL : UNION_YELLOW_BG);
+                c.setForeground(UNION_BROWN_FG);
+                setFont(getFont().deriveFont(Font.BOLD));
+            } else {
+                c.setBackground(isSelected ? table.getSelectionBackground() : Color.WHITE);
+                c.setForeground(new Color(30, 41, 59));
+                setFont(getFont().deriveFont(Font.PLAIN));
+            }
+            return c;
+        }
+    }
+
+    // 실시간 혼잡도 탭 우측 가장자리 패널
+    private JPanel buildEdgeSidebarPanel() {
+        JPanel side = new JPanel(new BorderLayout(0, 8));
+        side.setPreferredSize(new Dimension(390, 0));
+        side.setOpaque(false);
+
+        JPanel trainCard = new JPanel(new BorderLayout(0, 6));
+        trainCard.setBackground(Color.WHITE);
+        trainCard.setBorder(new CompoundBorder(
+                new MatteBorder(0, 6, 0, 0, ACCENT_RED),
+                new EmptyBorder(8, 10, 8, 10)
+        ));
+
+        JPanel trainHeader = new JPanel(new BorderLayout(0, 5));
+        trainHeader.setOpaque(false);
+
+        JLabel tTitle = new JLabel("실시간 전철 · 열차 도착 및 지연 현황");
+        tTitle.setFont(new Font("맑은 고딕", Font.BOLD, 13));
+        tTitle.setForeground(ACCENT_RED);
+
+        trainDelaySummaryBanner.setOpaque(true);
+        trainDelaySummaryBanner.setBackground(new Color(0xF1F5F9));
+        trainDelaySummaryBanner.setForeground(new Color(0x334155));
+        trainDelaySummaryBanner.setFont(new Font("맑은 고딕", Font.BOLD, 11));
+        trainDelaySummaryBanner.setBorder(new CompoundBorder(
+                BorderFactory.createLineBorder(new Color(0xCBD5E1)),
+                new EmptyBorder(4, 8, 4, 8)
+        ));
+
+        trainStationBtnBar.setOpaque(false);
+        for (String st : new String[]{"아산역", "천안아산역", "천안역", "온양온천역"}) {
+            JButton stBtn = new JButton(st);
+            stBtn.setFont(new Font("맑은 고딕", Font.BOLD, 11));
+            stBtn.setMargin(new Insets(3, 4, 3, 4));
+            stBtn.setFocusPainted(false);
+            stBtn.addActionListener(e -> {
+                selectedTrainStation = st;
+                refreshEdgeSidebar(clock.now());
+            });
+            trainStationBtnBar.add(stBtn);
+        }
+
+        trainDirFilterBar.setOpaque(false);
+        String[][] dirButtons = {
+                {"AUTO", "등·하교 자동"},
+                {"DOWN", "등교(서울→천안)"},
+                {"UP", "하교(천안→서울)"},
+                {"ALL", "상·하행 전체"}
+        };
+        for (String[] pair : dirButtons) {
+            final String modeKey = pair[0];
+            JButton dBtn = new JButton(pair[1]);
+            dBtn.setActionCommand(modeKey);
+            dBtn.setFont(new Font("맑은 고딕", Font.BOLD, 10));
+            dBtn.setMargin(new Insets(3, 2, 3, 2));
+            dBtn.setFocusPainted(false);
+            dBtn.addActionListener(e -> {
+                trainDirMode = modeKey;
+                refreshEdgeSidebar(clock.now());
+            });
+            trainDirFilterBar.add(dBtn);
+        }
+
+        JPanel titleAndBanner = new JPanel(new GridLayout(2, 1, 0, 4));
+        titleAndBanner.setOpaque(false);
+        titleAndBanner.add(tTitle);
+        titleAndBanner.add(trainDelaySummaryBanner);
+
+        JPanel filterBars = new JPanel(new GridLayout(2, 1, 0, 4));
+        filterBars.setOpaque(false);
+        filterBars.add(trainStationBtnBar);
+        filterBars.add(trainDirFilterBar);
+
+        trainHeader.add(titleAndBanner, BorderLayout.NORTH);
+        trainHeader.add(filterBars, BorderLayout.SOUTH);
+        trainCard.add(trainHeader, BorderLayout.NORTH);
+
+        trainListBox.setLayout(new BoxLayout(trainListBox, BoxLayout.Y_AXIS));
+        trainListBox.setBackground(Color.WHITE);
+        JScrollPane trainScroll = new JScrollPane(trainListBox);
+        trainScroll.setBorder(BorderFactory.createLineBorder(new Color(0xCBD5E1)));
+        trainScroll.getVerticalScrollBar().setUnitIncrement(14);
+        trainCard.add(trainScroll, BorderLayout.CENTER);
+        side.add(trainCard, BorderLayout.CENTER);
+
+        JPanel routeCard = new JPanel(new BorderLayout(0, 6));
+        routeCard.setBackground(Color.WHITE);
+        routeCard.setBorder(new CompoundBorder(
+                new MatteBorder(0, 5, 0, 0, PRIMARY_TEAL),
+                new EmptyBorder(8, 10, 8, 10)
+        ));
+        JLabel rTitle = new JLabel("셔틀 노선 빠른 전환 (실시간 필터)");
+        rTitle.setFont(new Font("맑은 고딕", Font.BOLD, 12));
+        rTitle.setForeground(PRIMARY_TEAL);
+        routeCard.add(rTitle, BorderLayout.NORTH);
+
+        JPanel btnGrid = new JPanel(new GridLayout(2, 2, 5, 5));
+        btnGrid.setOpaque(false);
+        ButtonGroup bg = new ButtonGroup();
+        edgeRouteButtons.clear();
+
+        String[] routeNames = {"천안아산역(KTX)", "천안터미널", "천안역", "온양온천역"};
+        for (String rName : routeNames) {
+            JToggleButton btn = new JToggleButton(rName);
+            btn.setFont(new Font("맑은 고딕", Font.BOLD, 11));
+            btn.setFocusPainted(false);
+            btn.setSelected(Timetable.getActiveRouteName().contains(rName));
+            btn.addActionListener(e -> {
+                if (routePanel != null) {
+                    routePanel.selectRouteByName(rName);
+                }
+                if (rName.contains("온양")) selectedTrainStation = "온양온천역";
+                else if (rName.contains("천안역")) selectedTrainStation = "천안역";
+                else if (rName.contains("KTX") || rName.contains("아산")) selectedTrainStation = "천안아산역";
+                refreshAll();
+            });
+            bg.add(btn);
+            edgeRouteButtons.add(btn);
+            btnGrid.add(btn);
+        }
+        routeCard.add(btnGrid, BorderLayout.CENTER);
+
+        JLabel contactLbl = new JLabel(
+                "<html>• 운행·민원: <b>백우관광 041-544-8710</b> | 관리: <b>학생지원팀 041-530-2152</b></html>"
+        );
+        contactLbl.setFont(new Font("맑은 고딕", Font.PLAIN, 10));
+        contactLbl.setForeground(new Color(51, 65, 85));
+        routeCard.add(contactLbl, BorderLayout.SOUTH);
+
+        side.add(routeCard, BorderLayout.SOUTH);
+
+        return side;
+    }
+
+    private void refreshEdgeSidebar(LocalDateTime now) {
+        String activeRoute = Timetable.getActiveRouteName();
+
+        for (JToggleButton btn : edgeRouteButtons) {
+            String bText = btn.getText();
+            boolean matched;
+            if (bText.contains("온양")) {
+                matched = activeRoute.contains("온양");
+            } else if (bText.contains("KTX") || bText.contains("아산") || bText.contains("탕정")) {
+                matched = !activeRoute.contains("온양") && (activeRoute.contains("KTX") || activeRoute.contains("아산") || activeRoute.contains("탕정"));
+            } else if (bText.contains("터미널")) {
+                matched = !activeRoute.contains("온양") && activeRoute.contains("터미널");
+            } else {
+                matched = activeRoute.contains(bText);
+            }
+            btn.setSelected(matched);
+        }
+
+        for (Component c : trainStationBtnBar.getComponents()) {
+            if (c instanceof JButton b) {
+                boolean active = b.getText().equals(selectedTrainStation);
+                b.setBackground(active ? PRIMARY_TEAL : new Color(0xF1F5F9));
+                b.setForeground(active ? Color.WHITE : Color.DARK_GRAY);
+            }
+        }
+
+        for (Component c : trainDirFilterBar.getComponents()) {
+            if (c instanceof JButton b) {
+                boolean active = b.getActionCommand().equals(trainDirMode);
+                b.setBackground(active ? ACCENT_RED : new Color(0xF1F5F9));
+                b.setForeground(active ? Color.WHITE : Color.DARK_GRAY);
+            }
+        }
+
+        String effectiveDirFilter;
+        String dirContextLabel;
+        if ("AUTO".equals(trainDirMode)) {
+            if (dir() == Direction.TO_CAMPUS) {
+                effectiveDirFilter = "DOWN";
+                dirContextLabel = "등교 연계 · 하행(서울→천안·아산)";
+            } else {
+                effectiveDirFilter = "UP";
+                dirContextLabel = "하교 연계 · 상행(천안·아산→서울)";
+            }
+        } else if ("DOWN".equals(trainDirMode)) {
+            effectiveDirFilter = "DOWN";
+            dirContextLabel = "하행(서울→천안·아산 방면)";
+        } else if ("UP".equals(trainDirMode)) {
+            effectiveDirFilter = "UP";
+            dirContextLabel = "상행(천안·아산→서울 방면)";
+        } else {
+            effectiveDirFilter = "ALL";
+            dirContextLabel = "상·하행 전체";
+        }
+
+        trainListBox.removeAll();
+        List<TrainScheduleService.TrainDeparture> trains =
+                trainService.getUpcomingTrains(selectedTrainStation, now.toLocalDate(), now.toLocalTime(), effectiveDirFilter);
+
+        long delayedCount = trains.stream().filter(TrainScheduleService.TrainDeparture::isDelayed).count();
+        boolean hasLiveApi = trains.stream().anyMatch(TrainScheduleService.TrainDeparture::isLiveApi);
+
+        if (delayedCount > 0) {
+            trainDelaySummaryBanner.setBackground(new Color(0xFEF2F2));
+            trainDelaySummaryBanner.setForeground(ACCENT_RED);
+            trainDelaySummaryBanner.setBorder(new CompoundBorder(
+                    BorderFactory.createLineBorder(new Color(0xFECACA)),
+                    new EmptyBorder(4, 8, 4, 8)
+            ));
+            trainDelaySummaryBanner.setText("⚠ [" + dirContextLabel + "] 지연 " + delayedCount + "편 감지!");
+        } else if (hasLiveApi) {
+            trainDelaySummaryBanner.setBackground(new Color(0xECFDF5));
+            trainDelaySummaryBanner.setForeground(new Color(0x047857));
+            trainDelaySummaryBanner.setBorder(new CompoundBorder(
+                    BorderFactory.createLineBorder(new Color(0xA7F3D0)),
+                    new EmptyBorder(4, 8, 4, 8)
+            ));
+            trainDelaySummaryBanner.setText("✓ [실시간 연동 · " + dirContextLabel + "] 정시 운행");
+        } else {
+            trainDelaySummaryBanner.setBackground(new Color(0xF1F5F9));
+            trainDelaySummaryBanner.setForeground(new Color(0x334155));
+            trainDelaySummaryBanner.setBorder(new CompoundBorder(
+                    BorderFactory.createLineBorder(new Color(0xCBD5E1)),
+                    new EmptyBorder(4, 8, 4, 8)
+            ));
+            trainDelaySummaryBanner.setText("ℹ [정기 시간표 · " + dirContextLabel + "] 감지된 지연 없음");
+        }
+
+        if (trains.isEmpty()) {
+            JLabel emptyLbl = new JLabel("해당 방향의 남은 열차 운행 정보가 없습니다.");
+            emptyLbl.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
+            emptyLbl.setForeground(Color.GRAY);
+            emptyLbl.setBorder(new EmptyBorder(16, 12, 16, 12));
+            trainListBox.add(emptyLbl);
+        } else {
+            LocalTime baseTime = now.toLocalTime().truncatedTo(ChronoUnit.MINUTES);
+            for (int i = 0; i < trains.size(); i++) {
+                TrainScheduleService.TrainDeparture t = trains.get(i);
+                JPanel row = new JPanel(new BorderLayout(6, 0));
+                row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+                row.setPreferredSize(new Dimension(355, 32));
+                row.setBorder(new CompoundBorder(
+                        new MatteBorder(0, 0, 1, 0, new Color(0xE2E8F0)),
+                        new EmptyBorder(4, 8, 4, 8)
+                ));
+                row.setToolTipText(t.statusMsg());
+
+                if (t.isDelayed()) {
+                    row.setBackground(new Color(0xFEF2F2));
+                } else if (t.isLiveApi()) {
+                    row.setBackground(new Color(0xF0FDF4));
+                } else {
+                    row.setBackground(i % 2 == 0 ? Color.WHITE : new Color(0xF8FAFC));
+                }
+
+                JPanel leftBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+                leftBox.setOpaque(false);
+
+                JLabel badge = new JLabel(t.trainType(), SwingConstants.CENTER);
+                badge.setOpaque(true);
+                badge.setFont(new Font("맑은 고딕", Font.BOLD, 10));
+                badge.setForeground(Color.WHITE);
+                badge.setBorder(new EmptyBorder(2, 5, 2, 5));
+                if (t.trainType().contains("급행")) {
+                    badge.setBackground(ACCENT_RED);
+                } else if (t.trainType().contains("KTX")) {
+                    badge.setBackground(new Color(0x1E3A8A));
+                } else if (t.trainType().contains("ITX") || t.trainType().contains("무궁화")) {
+                    badge.setBackground(PRIMARY_TEAL);
+                } else {
+                    badge.setBackground(new Color(0x0284C7));
+                }
+
+                String dirTag = "하행".equals(t.direction()) ? "하행·서울→천안" : "상행·천안→서울";
+                JLabel destLbl = new JLabel(t.destination() + "행 (" + dirTag + ")");
+                destLbl.setFont(new Font("맑은 고딕", Font.BOLD, 11));
+                destLbl.setForeground(new Color(30, 41, 59));
+
+                leftBox.add(badge);
+                leftBox.add(destLbl);
+
+                long minsLeft = Math.max(0, Duration.between(baseTime, t.depTime()).toMinutes());
+                String timeText;
+                if (t.isDelayed()) {
+                    timeText = t.depTime().format(HM) + " [+" + t.delayMinutes() + "분 지연]";
+                } else if (t.isLiveApi()) {
+                    timeText = t.depTime().format(HM) + " (" + minsLeft + "분 후 · 실시간)";
+                } else {
+                    timeText = t.depTime().format(HM) + " (" + minsLeft + "분 후)";
+                }
+
+                JLabel timeLbl = new JLabel(timeText);
+                timeLbl.setFont(new Font("맑은 고딕", Font.BOLD, 11));
+                if (t.isDelayed()) {
+                    timeLbl.setForeground(ACCENT_RED);
+                } else if (t.isLiveApi()) {
+                    timeLbl.setForeground(new Color(0x047857));
+                } else {
+                    timeLbl.setForeground(PRIMARY_TEAL);
+                }
+
+                row.add(leftBox, BorderLayout.WEST);
+                row.add(timeLbl, BorderLayout.EAST);
+                trainListBox.add(row);
+            }
+        }
+
+        trainListBox.revalidate();
+        trainListBox.repaint();
+    }
+
     private static class CongestionBarRenderer extends JPanel implements javax.swing.table.TableCellRenderer {
         private double ratio = 0.0;
         private Level level = Level.RELAXED;
@@ -447,11 +786,9 @@ public class MainPanel extends JPanel {
             int barH = 14;
             int barY = (h - barH) / 2;
 
-            // 배경 트랙
             g.setColor(new Color(0xE2E8F0));
             g.fillRoundRect(padL, barY, barW, barH, 8, 8);
 
-            // 채워진 게이지 (최대 140% 스케일 기준)
             double maxScale = 1.40;
             double clamped = Math.min(ratio, maxScale);
             int fillW = (int) Math.round((clamped / maxScale) * barW);
@@ -460,12 +797,10 @@ public class MainPanel extends JPanel {
                 g.fillRoundRect(padL, barY, fillW, barH, 8, 8);
             }
 
-            // 정원 100% 기준 눈금선
             int capX = padL + (int) Math.round((1.0 / maxScale) * barW);
             g.setColor(new Color(0x475569));
             g.drawLine(capX, barY - 2, capX, barY + barH + 2);
 
-            // 우측 퍼센트 텍스트
             g.setColor(new Color(30, 41, 59));
             g.setFont(new Font("맑은 고딕", Font.BOLD, 12));
             String pctText = Math.round(ratio * 100) + "%";
@@ -475,7 +810,6 @@ public class MainPanel extends JPanel {
         }
     }
 
-    // 테이블 내 혼잡도 단계 컬러 배지 렌더러
     private static class LevelBadgeRenderer extends DefaultTableCellRenderer {
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
@@ -497,8 +831,10 @@ public class MainPanel extends JPanel {
         LocalDate d = now.toLocalDate();
         LocalTime nowTime = now.toLocalTime().truncatedTo(ChronoUnit.MINUTES);
         Direction currentDir = dir();
+        String activeRoute = Timetable.getActiveRouteName();
         String routeDirLabel = Timetable.getRouteWithDirectionLabel(currentDir);
-        String routePath = Timetable.getRoutePathText(Timetable.getActiveRouteName(), currentDir);
+        String routePath = Timetable.getRoutePathText(activeRoute, currentDir);
+        int cap = Timetable.getActiveCapacity();
 
         liveRouteBadgeLabel.setText(routeDirLabel);
         liveRoutePathLabel.setText(routePath);
@@ -517,14 +853,19 @@ public class MainPanel extends JPanel {
             if (po.isEmpty()) continue;
             Predictor.Prediction p = po.get();
 
-            String note = p.level() == Level.FULL ? "피크"
-                    : (p.level() == Level.NORMAL ? "원활" : "여유");
+            String note = p.live() ? "실측CSV"
+                    : (p.level() == Level.FULL ? "피크"
+                    : (p.level() == Level.NORMAL ? "원활" : "여유"));
+
+            boolean unionStop = (currentDir == Direction.FROM_CAMPUS)
+                    && Timetable.isStudentUnionStop(activeRoute, d.getDayOfWeek(), dep);
+            String depText = unionStop ? "<" + dep.format(HM) + ">" : dep.format(HM);
 
             liveScheduleModel.addRow(new Object[]{
-                    dep.format(HM),
+                    depText,
                     routeDirLabel,
                     minsLeft == 0 ? "곧 출발" : minsLeft + "분",
-                    Math.round(p.demand()) + "명 / " + Timetable.CAPACITY + "명",
+                    Math.round(p.demand()) + "명 / " + cap + "명",
                     p.ratio(),
                     p.level().label,
                     note
@@ -537,6 +878,7 @@ public class MainPanel extends JPanel {
             liveHeroSubLabel.setForeground(Color.GRAY);
             liveHeroSubLabel.setText("오늘 예정된 " + currentDir.label + " 셔틀버스가 모두 운행을 마쳤습니다.");
             liveHeroTipLabel.setText("내일 첫차 시간표는 '노선별 시간표 (DB)' 탭에서 확인하실 수 있습니다.");
+            refreshEdgeSidebar(now);
             return;
         }
 
@@ -546,13 +888,18 @@ public class MainPanel extends JPanel {
         long mins = totalSecs / 60;
         long secs = totalSecs % 60;
 
-        liveHeroTitleLabel.setText("다음 셔틀 " + targetDep.format(HM) + " [" + routeDirLabel + "] · " + mins + "분 후 출발");
+        boolean nextUnion = (currentDir == Direction.FROM_CAMPUS)
+                && Timetable.isStudentUnionStop(activeRoute, d.getDayOfWeek(), targetDep);
+        String nextDepDisplay = nextUnion ? "<" + targetDep.format(HM) + ">" : targetDep.format(HM);
+
+        liveHeroTitleLabel.setText("다음 셔틀 " + nextDepDisplay + " [" + routeDirLabel + "] · " + mins + "분 후 출발");
         liveCountdownLabel.setText(String.format("(%02d분 %02d초 남음)", mins, secs));
 
         predictor.predict(d, targetDep, currentDir).ifPresent(p -> {
             liveHeroSubLabel.setForeground(p.level().color);
-            liveHeroSubLabel.setText(String.format("%s — 예상 수요 %d명 / 정원 %d명 (%d%%)",
-                    p.level().label, Math.round(p.demand()), Timetable.CAPACITY, Math.round(p.ratio() * 100)));
+            liveHeroSubLabel.setText(String.format("%s — 예상 수요 %d명 / 정원 %d명 (%d%%)%s",
+                    p.level().label, Math.round(p.demand()), cap, Math.round(p.ratio() * 100),
+                    p.live() ? " [CSV 실측 반영]" : ""));
 
             if (p.level().atLeast(Level.FULL)) {
                 Optional<Predictor.Prediction> alt = predictor.betterSlot(d, targetDep, currentDir);
@@ -565,6 +912,8 @@ public class MainPanel extends JPanel {
                 liveHeroTipLabel.setText("여유로운 탑승이 예상됩니다. 바로 탑승 가능합니다.");
             }
         });
+
+        refreshEdgeSidebar(now);
     }
 
     // 시간대별 예측 막대그래프 탭
@@ -630,7 +979,8 @@ public class MainPanel extends JPanel {
         String s = (String) speedCombo.getSelectedItem();
         if (s == null) return;
         if (s.contains("10x")) clock.setSpeed(10);
-        else if (s.contains("60x")) clock.setSpeed(60);
+        else if (s.contains("120x")) clock.setSpeed(120);
+        else if (s.contains("300x")) clock.setSpeed(300);
         else if (s.contains("일시정지")) clock.setSpeed(0);
         else clock.setSpeed(1);
     }
@@ -694,8 +1044,8 @@ public class MainPanel extends JPanel {
         updateHeaderStatus(now);
         refreshLiveStatus(now);
         refreshChart();
-        if (historyPanel != null) {
-            historyPanel.reloadTable();
+        if (historyDataPanel != null) {
+            historyDataPanel.reloadTable();
         }
         if (assistantPanel != null) {
             assistantPanel.reloadFavoriteTimes();
@@ -713,14 +1063,14 @@ public class MainPanel extends JPanel {
         AcademicCalendar.Period per = AcademicCalendar.periodOf(d);
 
         List<Predictor.Prediction> data = new ArrayList<>();
-        for (LocalTime t : Timetable.departures(d)) {
+        for (LocalTime t : Timetable.chartSlots(d)) {
             predictor.predict(d, t, dir()).ifPresent(data::add);
         }
 
         LocalDateTime now = clock.now();
         LocalTime marker = null;
         if (d.equals(now.toLocalDate())) {
-            marker = Timetable.departures(d).stream()
+            marker = Timetable.chartSlots(d).stream()
                     .filter(t -> !t.isBefore(now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)))
                     .findFirst().orElse(null);
         }

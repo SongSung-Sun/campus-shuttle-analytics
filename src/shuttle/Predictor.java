@@ -7,7 +7,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
-// 과거 이력, 날씨, 학사일정을 종합해 셔틀버스 혼잡도를 예측하는 엔진
+// 과거 이력, 외부 CSV 실측 집계, 날씨, 학사일정을 종합해 셔틀버스 혼잡도를 예측하는 엔진
 public class Predictor {
 
     public record Prediction(
@@ -30,6 +30,14 @@ public class Predictor {
     public Optional<Prediction> predict(LocalDate date, LocalTime time, Direction dir) {
         if (date == null || time == null || dir == null) return Optional.empty();
         if (!Timetable.runs(date)) return Optional.empty();
+
+        // 1순위: 사용자가 CSV로 불러온 실측 집계 데이터가 있으면 최우선 반영
+        Double csvDemand = HistoryDataPanel.getImportedDemand(dir, time);
+        if (csvDemand != null) {
+            double demand = Math.max(1.0, csvDemand);
+            double ratio = demand / Timetable.CAPACITY;
+            return Optional.of(new Prediction(time, dir, demand, ratio, Level.of(ratio), true));
+        }
 
         List<UsageRecord> history = repo.find(dir, time);
         DayOfWeek targetDow = date.getDayOfWeek();
@@ -104,13 +112,11 @@ public class Predictor {
             return 8.0 + 7.0 * Math.exp(-Math.pow(minOfDay - 14 * 60, 2) / (2.0 * 180 * 180));
         }
         if (isToCampus) {
-            // 등교: 08:00 시작부터 수요 집중 (08:15 피크 + 09:55 피크)
             double p08 = 44.0 * Math.exp(-Math.pow(minOfDay - (8 * 60 + 15), 2) / (2.0 * 32 * 32));
             double p10 = 32.0 * Math.exp(-Math.pow(minOfDay - (9 * 60 + 55), 2) / (2.0 * 22 * 22));
             double mid = 18.0 * Math.exp(-Math.pow(minOfDay - (13 * 60 + 10), 2) / (2.0 * 40 * 40));
             return 9.0 + p08 + p10 + mid;
         } else {
-            // 하교: 15:30~16:00 피크 + 17:00 피크 + 18:10~18:50 피크
             double p1530 = 36.0 * Math.exp(-Math.pow(minOfDay - (15 * 60 + 45), 2) / (2.0 * 18 * 18));
             double p1700 = 39.0 * Math.exp(-Math.pow(minOfDay - (17 * 60), 2) / (2.0 * 26 * 26));
             double p1830 = 38.0 * Math.exp(-Math.pow(minOfDay - (18 * 60 + 30), 2) / (2.0 * 22 * 22));
