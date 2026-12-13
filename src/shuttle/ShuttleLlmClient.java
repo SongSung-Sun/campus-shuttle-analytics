@@ -7,12 +7,11 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
-// AI 셔틀 비서용 LLM API 호출 클라이언트
+//AI 셔틀 비서용 LLM API 호출 클라이언트
 public class ShuttleLlmClient {
-
-    private static final String API_URL = "https://llm.deepaibit.com/v1/chat/completions";
-    private static final String DEFAULT_MODEL = "gemma-4-26b";
-    private static final String FALLBACK_API_KEY = "";
+	private static final String API_URL = "https://llm.deepaibit.com/v1/chat/completions";
+	private static final String DEFAULT_MODEL = "gemma-4-26b";
+	private static final String FALLBACK_API_KEY = "sk-d1TNM0JvIdXiUnHEHAWVzw";
 
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(15))
