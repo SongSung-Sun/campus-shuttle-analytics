@@ -1,18 +1,28 @@
 package shuttle;
 
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.Properties;
 
-// MySQL 데이터베이스 연결 설정 유틸리티
 public final class DBConfig {
-	private static final String URL = "";
-	private static final String USER = "YOUR_DB_USER";
-    private static final String PASS = "YOUR_DB_PASSWORD";
 
     private DBConfig() {}
 
     public static Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(URL, USER, PASS);
+        Properties props = new Properties();
+        try (FileInputStream fis = new FileInputStream("config.properties")) {
+            props.load(fis);
+        } catch (IOException ignored) {
+        }
+
+        String url = props.getProperty("db.url",
+                "jdbc:mysql://localhost:3306/sunmoon_shuttle?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8");
+        String user = props.getProperty("db.user", "root");
+        String password = props.getProperty("db.password", "gyg1320");
+
+        return DriverManager.getConnection(url, user, password);
     }
 }

@@ -43,6 +43,7 @@ public class RealtimePanel extends JPanel {
 
     private final ShuttleLlmClient llmClient = new ShuttleLlmClient();
     private final KmaWeatherService kmaWeather = new KmaWeatherService(ASAN_REGION, new WeatherService.Mock());
+    private final TrainScheduleService trainService = new TrainScheduleService();
 
     // 좌측 AI 챗봇 UI
     private final JComboBox<String> cbModel = new JComboBox<>(new String[]{"gemma-4-26b", "qwen-27b"});
@@ -146,7 +147,7 @@ public class RealtimePanel extends JPanel {
         JPanel quickBar = new JPanel(new GridLayout(2, 2, 6, 4));
         quickBar.setOpaque(false);
         quickBar.add(createQuickBtn("오늘 날씨 어때?"));
-        quickBar.add(createQuickBtn("지금 정류장 가면 바로 탈 수 있어?"));
+        quickBar.add(createQuickBtn("지금 1호선 지연되는 거 있어?"));
         quickBar.add(createQuickBtn("아침 8시~9시 등교 혼잡도 알려줘"));
         quickBar.add(createQuickBtn("하교 피크 피해서 추천해줘"));
 
@@ -161,8 +162,8 @@ public class RealtimePanel extends JPanel {
         chatArea.setMargin(new Insets(10, 10, 10, 10));
         chatArea.setText(
                 "[AI 셔틀 비서]\n" +
-                "실시간 아산시 날씨, 선택 노선별 혼잡도, 대체 탑승 시간 추천을 도와드립니다.\n" +
-                "예시) \"오늘 날씨 어때?\", \"08:30 등교 버스 탈 만해?\", \"지금 정류장 가면 바로 탈 수 있어?\"\n" +
+                "실시간 아산시 날씨, 선택 노선별 혼잡도, 1호선 지연 여부, 대체 탑승 시간 추천을 도와드립니다.\n" +
+                "예시) \"오늘 날씨 어때?\", \"지금 1호선 지연되는 거 있어?\", \"08:30 등교 버스 탈 만해?\"\n" +
                 "------------------------------------------------------------------\n"
         );
         JScrollPane sp = new JScrollPane(chatArea);
@@ -255,6 +256,26 @@ public class RealtimePanel extends JPanel {
                 }
             }
         }
+
+        // 실시간 1호선 지연 정보 연동
+        sb.append("\n[실시간 1호선 전철 운행 및 지연 현황]\n");
+        boolean anyDelay = false;
+        for (String st : new String[]{"아산역", "천안역"}) {
+            List<TrainScheduleService.TrainDeparture> live =
+                    trainService.getUpcomingTrains(st, today, nowTime);
+            for (TrainScheduleService.TrainDeparture t : live) {
+                if (t.isDelayed()) {
+                    anyDelay = true;
+                    sb.append(String.format("- [지연] %s %s %s행(%s): %s 예정 (+%d분 지연, %s)\n",
+                            st, t.trainType(), t.destination(), t.direction(),
+                            t.depTime().format(HM), t.delayMinutes(), t.statusMsg()));
+                }
+            }
+        }
+        if (!anyDelay) {
+            sb.append("- 현재 아산역·천안역 1호선 전철은 모두 정시 운행 중입니다.\n");
+        }
+
         return sb.toString();
     }
 
@@ -272,6 +293,22 @@ public class RealtimePanel extends JPanel {
         if (question.contains("날씨")) {
             return wxText;
         }
+        if (question.contains("1호선") || question.contains("지연") || question.contains("전철")) {
+            StringBuilder delaySb = new StringBuilder("[실시간 1호선 지연 조회 결과]\n");
+            boolean found = false;
+            for (String st : new String[]{"아산역", "천안역"}) {
+                for (TrainScheduleService.TrainDeparture t : trainService.getUpcomingTrains(st, today, now)) {
+                    if (t.isDelayed()) {
+                        found = true;
+                        delaySb.append(String.format("• %s %s %s행(%s): %s 예정 (+%d분 지연)\n",
+                                st, t.trainType(), t.destination(), t.direction(),
+                                t.depTime().format(HM), t.delayMinutes()));
+                    }
+                }
+            }
+            return found ? delaySb.toString().trim() : "현재 아산역·천안역 1호선 열차는 지연 없이 정시 운행 중입니다.";
+        }
+
         return wxText + "\n현재 적용 노선 [" + Timetable.getActiveRouteName() + "] 기준으로 시간대별 예측 데이터가 준비되어 있습니다.\n"
                 + "(안내: AI 서버 호출 사유 - " + errorMsg + ")";
     }
